@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BPA | Blueprint Project Architecture</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/gh/mrdoob/three.js@r128/examples/js/loaders/STLLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        :root {
+            --bp-blue: #003366;
+            --bp-line: rgba(255, 255, 255, 0.15);
+            --bp-text: #ffffff;
+            --bp-accent: #00ffff;
+            --bp-status-work: #ffaa00;
+            --bp-status-done: #00ff00;
+            --desk-wood: #0d0d0d; 
+        }
+
+        body, html { margin: 0; padding: 0; font-family: 'Courier New', Courier, monospace; background-color: var(--desk-wood); color: var(--bp-text); height: 100vh; overflow: hidden; }
+
+        /* --- UI ELEMENTS --- */
+        button, .btn-main, .status-btn, .btn-small {
+            font-family: 'Courier New', monospace; text-transform: uppercase; letter-spacing: 2px;
+            cursor: pointer; border: 1px solid var(--bp-accent); background: #001122; color: var(--bp-accent);
+            transition: 0.2s; border-radius: 0; outline: none; padding: 10px;
+        }
+        button:hover { background: var(--bp-accent) !important; color: black !important; box-shadow: 0 0 10px var(--bp-accent); }
+
+        /* --- INTRO --- */
+        #login-screen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background-color: var(--bp-blue); background-image: linear-gradient(var(--bp-line) 1px, transparent 1px), linear-gradient(90deg, var(--bp-line) 1px, transparent 1px);
+            background-size: 50px 50px; display: flex; flex-direction: column; justify-content: center; align-items: center;
+            z-index: 5000; transition: transform 0.8s ease-in-out;
+        }
+        .logo-container { text-align: left; }
+        .word-row { display: flex; align-items: flex-end; overflow: hidden; line-height: 0.85; margin-bottom: 5px; }
+        .initial { color: #ffffff; font-size: 11rem; font-weight: 900; }
+        .expansion { font-size: 3.2rem; color: var(--bp-accent); max-width: 0; opacity: 0; white-space: nowrap; transition: 1.5s; margin-left: -10px; padding-bottom: 1.2rem; }
+        #login-screen.active .expansion { max-width: 1200px; opacity: 1; margin-left: 20px; }
+
+        /* --- DASHBOARD --- */
+        #dashboard-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: var(--bp-blue); display: none; padding: 40px; box-sizing: border-box; overflow-y: auto; }
+        .db-header { border-bottom: 2px solid var(--bp-accent); padding-bottom: 20px; margin-bottom: 30px; display: flex; align-items: center; gap: 20px; }
+        .search-input { flex: 1; background: rgba(0,0,0,0.5); border: 1px solid var(--bp-accent); color: white; padding: 12px; outline: none; }
+        .project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 30px; }
+        .project-card { background: rgba(0, 0, 0, 0.4); border: 1px solid var(--bp-line); height: 480px; padding: 15px; display: flex; flex-direction: column; position: relative; cursor: pointer; transition: 0.3s; }
+        .project-card:hover { border-color: var(--bp-accent); background: rgba(0, 255, 255, 0.05); }
+        .card-viewer { width: 100%; height: 180px; background: rgba(0,0,0,0.5); margin-bottom: 10px; pointer-events: none; }
+        .status-badge { position: absolute; top: 10px; right: 10px; padding: 4px 10px; font-size: 0.7rem; font-weight: bold; border: 1px solid; background: rgba(0,0,0,0.8); z-index: 10; }
+
+        /* --- CONTEXT MENU (USUWANIE) --- */
+        #context-menu {
+            position: fixed; display: none; background: #ff0000; color: #fff; 
+            padding: 10px 20px; font-weight: 900; z-index: 9999; cursor: pointer;
+            box-shadow: 0 0 20px rgba(255,0,0,0.5); border: 1px solid #fff;
+        }
+
+        /* --- EDYTOR --- */
+        #editor-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; display: none; flex-direction: column; background: var(--bp-blue); }
+        .system-bar { background: #002244; border-bottom: 2px solid var(--bp-accent); height: 70px; display: flex; align-items: center; padding: 0 20px; gap: 30px; z-index: 1000; }
+        .editor-container { display: flex; flex-direction: row; height: calc(100% - 70px); }
+        .editor-input-panel { width: 40%; height: 100%; border-right: 2px solid var(--bp-accent); padding: 20px; box-sizing: border-box; overflow-y: auto; background: rgba(0,0,0,0.3); }
+        .editor-preview-panel { width: 60%; height: 100%; padding: 40px; box-sizing: border-box; overflow-y: auto; }
+
+        .editor-block { background: rgba(0,0,0,0.5); border: 1px solid var(--bp-accent); padding: 15px; margin-bottom: 20px; display: none; }
+        .editor-block.active { display: block; }
+        .editor-block h4 { margin: 0 0 10px 0; color: var(--bp-accent); font-size: 0.8rem; border-bottom: 1px solid var(--bp-line); }
+
+        input, textarea { width: 100%; background: #000; border: 1px solid var(--bp-line); color: #fff; padding: 10px; box-sizing: border-box; font-family: monospace; outline: none; margin-bottom: 10px; }
+        textarea.code-area { background: #001111; color: #00ffaa; border: 1px solid #004444; height: 300px; white-space: pre-wrap; font-size: 0.8rem; }
+
+        .status-btn.active[data-status="prototyping"] { background: var(--bp-status-work) !important; color: #000 !important; }
+        .status-btn.active[data-status="finalized"] { background: var(--bp-status-done) !important; color: #000 !important; }
+
+        /* --- ARKUSZ --- */
+        .blueprint-sheet { background: rgba(255,255,255,0.02); border: 2px solid #fff; padding: 40px; color: #fff; margin: 0 auto; }
+        .sheet-section { margin-bottom: 20px; display: none; }
+        .sheet-section.active { display: block; }
+        .section-header { background: #fff; color: var(--bp-blue); padding: 10px 15px; cursor: pointer; font-weight: 900; display: flex; justify-content: space-between; }
+        .section-content { padding: 20px 0; border-bottom: 1px solid rgba(255,255,255,0.1); }
+        .section-content.collapsed { display: none; }
+
+        .sheet-table { width: 100%; border-collapse: collapse; border: 1px solid #fff; }
+        .sheet-table td, .sheet-table th { border: 1px solid #fff; padding: 12px; text-align: left; }
+        .sheet-bom-img { width: 60px; height: 60px; object-fit: cover; border: 1px solid var(--bp-accent); cursor: pointer; }
+        .code-block { background: #000; border: 1px solid #fff; padding: 20px; color: #00ffaa; white-space: pre-wrap; word-break: break-all; font-size: 0.8rem; line-height: 1.5; }
+
+        .sheet-gallery-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .sheet-photo-card { border: 1px solid #fff; padding: 10px; background: rgba(255,255,255,0.05); }
+        .sheet-photo-card img { width: 100%; aspect-ratio: 16/9; object-fit: cover; cursor: pointer; margin-bottom: 10px; border: 1px solid #fff; }
+
+        .preview-3d-box { width: 100%; height: 450px; background: #000; border: 1px solid #fff; }
+        .bom-item-edit { border-bottom: 1px dashed var(--bp-line); padding: 10px 0; }
+        .img-slot { width: 60px; height: 60px; border: 1px solid #444; display: flex; align-items: center; justify-content: center; cursor: pointer; background: #111; overflow: hidden; }
+        .img-slot img { width: 100%; height: 100%; object-fit: cover; }
+
+        #image-modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.95); display: none; z-index: 9999; justify-content: center; align-items: center; }
+        #image-modal img { max-width: 90%; max-height: 90%; border: 3px solid var(--bp-accent); }
+    </style>
+</head>
+<body>
+
+<div id="context-menu" onclick="confirmDelete()">USUŃ_PROJEKT</div>
+
+<div id="login-screen">
+    <div class="logo-container">
+        <div class="word-row"><span class="initial">B</span><span class="expansion">lueprint</span></div>
+        <div class="word-row"><span class="initial">P</span><span class="expansion">roject</span></div>
+        <div class="word-row"><span class="initial">A</span><span class="expansion">rchitecture</span></div>
+    </div>
+    <button class="btn-main" style="margin-top:50px" onclick="accessSystem()">INICJUJ SYSTEM</button>
+</div>
+
+<div id="dashboard-screen">
+    <div class="db-header">
+        <h2 style="letter-spacing:5px;">BPA_ARCHIWUM</h2>
+        <input type="text" class="search-input" placeholder="WYSZUKAJ..." oninput="filterDashboard(this.value)">
+        <button onclick="exportBPA()">BACKUP</button>
+        <button onclick="document.getElementById('import-file').click()">IMPORT</button>
+        <input type="file" id="import-file" style="display:none" onchange="importBPA(this)">
+    </div>
+    <div class="project-grid" id="project-list">
+        <div class="project-card" onclick="openCreateModal()" style="border:2px dashed var(--bp-accent); align-items:center; justify-content:center;">
+            <span style="font-size:3rem;">+</span>
+            <span>NOWA_JEDNOSTKA</span>
+        </div>
+    </div>
+</div>
+
+<div id="editor-screen">
+    <div class="system-bar">
+        <button onclick="goBack()">&#10229; POWRÓT</button>
+        <div id="unit-name-display" style="font-weight:bold; letter-spacing:2px; text-transform: uppercase;"></div>
+    </div>
+    
+    <div class="editor-container">
+        <div class="editor-input-panel">
+            <div class="editor-block active">
+                <h4>KONFIGURACJA MODUŁÓW</h4>
+                <div id="module-toggles" style="display:grid; grid-template-columns: 1fr 1fr; gap:5px;">
+                    <button class="btn-small" onclick="toggleMod('m-ident')">Status</button>
+                    <button class="btn-small" onclick="toggleMod('m-rev')">Rewizja</button>
+                    <button class="btn-small" onclick="toggleMod('m-desc')">Koncepcja</button>
+                    <button class="btn-small" onclick="toggleMod('m-dev')">Rozwój</button>
+                    <button class="btn-small" onclick="toggleMod('m-ass')">Instrukcja</button>
+                    <button class="btn-small" onclick="toggleMod('m-pin')">Pinout</button>
+                    <button class="btn-small" onclick="toggleMod('m-code')">Kod</button>
+                    <button class="btn-small" onclick="toggleMod('m-bom')">Części</button>
+                    <button class="btn-small" onclick="toggleMod('m-stl')">3D STL</button>
+                    <button class="btn-small" onclick="toggleMod('m-gal')">Galeria</button>
+                </div>
+            </div>
+
+            <div class="editor-block" id="m-ident"><h4>00. IDENTYFIKACJA</h4><input type="text" id="inp-name" oninput="liveUpdate()"><div style="display:flex; gap:10px;"><button class="status-btn" id="st-prot" onclick="setStatus('prototyping')">PROTOTYP</button><button class="status-btn" id="st-fina" onclick="setStatus('finalized')">FINALIZACJA</button></div></div>
+            <div class="editor-block" id="m-rev"><h4>01. REWIZJA</h4><input type="text" id="inp-rev" placeholder="REV 1.0" oninput="liveUpdate()"></div>
+            <div class="editor-block" id="m-desc"><h4>02. KONCEPCJA</h4><textarea id="inp-desc" rows="3" oninput="liveUpdate()"></textarea></div>
+            <div class="editor-block" id="m-dev"><h4>03. DRZEWO ROZWOJU</h4><textarea id="inp-dev" rows="3" oninput="liveUpdate()"></textarea></div>
+            <div class="editor-block" id="m-ass"><h4>04. INSTRUKCJA MONTAŻU</h4><textarea id="inp-ass" rows="3" oninput="liveUpdate()"></textarea></div>
+            <div class="editor-block" id="m-pin"><h4>05. PINOUT</h4><div id="pin-edit-list"></div><button class="btn-small" style="width:100%" onclick="addPin()">+ DODAJ PIN</button></div>
+            <div class="editor-block" id="m-code"><h4>06. KOD</h4><textarea id="inp-code" class="code-area" oninput="liveUpdate()"></textarea></div>
+            <div class="editor-block" id="m-bom"><h4>07. CZĘŚCI (BOM)</h4><div id="bom-edit-list"></div><button class="btn-small" style="width:100%" onclick="addBom()">+ DODAJ CZĘŚĆ</button></div>
+            <div class="editor-block" id="m-stl"><h4>08. MODELE 3D</h4><div id="stl-edit-list"></div><button class="btn-small" style="width:100%" onclick="addStl()">+ DODAJ STL</button></div>
+            <div class="editor-block" id="m-gal"><h4>09. GALERIA FOTO</h4><div id="gal-edit-list"></div><button class="btn-small" style="width:100%" onclick="addGal()">+ DODAJ FOTO</button></div>
+
+            <button class="btn-main" style="width:100%; margin-top:20px" onclick="saveProject()">ZAPISZ_PROJEKT</button>
+        </div>
+
+        <div class="editor-preview-panel">
+            <div class="blueprint-sheet" id="print-sheet">
+                <div style="border-bottom: 4px double #fff; padding-bottom: 10px; margin-bottom: 40px; display:flex; justify-content:space-between; align-items:flex-end">
+                    <div><h1 id="out-name" style="margin:0; font-size: 3rem; text-transform: uppercase;">UNIT_ID</h1><p style="color:var(--bp-accent); letter-spacing: 5px;">TECHNICAL_BLUEPRINT // 2026</p></div>
+                    <div id="out-rev" style="font-size:1.5rem; border:2px solid #fff; padding:10px 20px">REV.-</div>
+                </div>
+                <div class="sheet-section" id="s-desc"><div class="section-header" onclick="toggleSec(this)"><span>02. KONCEPCJA</span><span>[+/-]</span></div><div class="section-content"><p id="out-desc" style="white-space:pre-wrap"></p></div></div>
+                <div class="sheet-section" id="s-dev"><div class="section-header" onclick="toggleSec(this)"><span>03. DRZEWO ROZWOJU</span><span>[+/-]</span></div><div class="section-content"><p id="out-dev" style="white-space:pre-wrap; color:#aaa; border-left:2px dashed var(--bp-accent); padding-left:20px;"></p></div></div>
+                <div class="sheet-section" id="s-ass"><div class="section-header" onclick="toggleSec(this)"><span>04. INSTRUKCJA MONTAŻU</span><span>[+/-]</span></div><div class="section-content"><p id="out-ass" style="white-space:pre-wrap"></p></div></div>
+                <div class="sheet-section" id="s-pin"><div class="section-header" onclick="toggleSec(this)"><span>05. PINOUT</span><span>[+/-]</span></div><div class="section-content"><table class="sheet-table" id="out-pinout"></table></div></div>
+                <div class="sheet-section" id="s-code"><div class="section-header" onclick="toggleSec(this)"><span>06. KOD</span><span>[+/-]</span></div><div class="section-content"><div id="out-code" class="code-block"></div></div></div>
+                <div class="sheet-section" id="s-bom"><div class="section-header" onclick="toggleSec(this)"><span>07. CZĘŚCI</span><span>[+/-]</span></div><div class="section-content"><table class="sheet-table" id="out-bom"></table></div></div>
+                <div class="sheet-section" id="s-stl"><div class="section-header" onclick="toggleSec(this)"><span>08. MODELE 3D</span><span>[+/-]</span></div><div class="section-content" id="out-stl-gallery"></div></div>
+                <div class="sheet-section" id="s-gal"><div class="section-header" onclick="toggleSec(this)"><span>09. GALERIA</span><span>[+/-]</span></div><div class="section-content"><div id="out-gallery" class="sheet-gallery-grid"></div></div></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="image-modal" onclick="this.style.display='none'"><img id="modal-img-target" src=""></div>
+<div id="modal-overlay" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); display:none; z-index:9999; justify-content:center; align-items:center;">
+    <div style="background:var(--bp-blue); border:2px solid var(--bp-accent); padding:40px; width:400px;">
+        <h3 style="color:var(--bp-accent)">NOWA_JEDNOSTKA</h3>
+        <input type="text" id="new-name" placeholder="NAZWA...">
+        <button style="width:100%" onclick="confirmCreate()">UTWÓRZ</button>
+        <button style="width:100%; background:transparent; color:#fff; margin-top:10px" onclick="document.getElementById('modal-overlay').style.display='none'">ANULUJ</button>
+    </div>
+</div>
+
+<script>
+    let bpa_storage = JSON.parse(localStorage.getItem('bpa_storage')) || [];
+    let activeIdx = null, menuIdx = null;
+    let stlLoader = new THREE.STLLoader();
+    let editorEngines = [];
+
+    const MOD_MAP = { 'm-ident':'', 'm-rev':'', 'm-desc':'s-desc', 'm-dev':'s-dev', 'm-ass':'s-ass', 'm-pin':'s-pin', 'm-code':'s-code', 'm-bom':'s-bom', 'm-stl':'s-stl', 'm-gal':'s-gal' };
+
+    window.onload = () => { setTimeout(() => document.getElementById('login-screen').classList.add('active'), 100); };
+    window.onclick = () => { document.getElementById('context-menu').style.display = 'none'; };
+
+    function accessSystem() {
+        document.getElementById('login-screen').style.transform = "translateY(-100%)";
+        setTimeout(() => { document.getElementById('login-screen').style.display = "none"; document.getElementById('dashboard-screen').style.display = "block"; renderDashboard(); }, 800);
+    }
+
+    function renderDashboard(filtered = null) {
+        const grid = document.getElementById('project-list');
+        const newBtn = grid.firstElementChild; grid.innerHTML = ''; grid.appendChild(newBtn);
+        const source = filtered || bpa_storage;
+        source.forEach((proj, idx) => {
+            const realIdx = bpa_storage.indexOf(proj);
+            const card = document.createElement('div'); card.className = 'project-card';
+            card.oncontextmenu = (e) => { e.preventDefault(); menuIdx = realIdx; const m = document.getElementById('context-menu'); m.style.display='block'; m.style.left=e.pageX+'px'; m.style.top=e.pageY+'px'; };
+            const color = proj.status === 'finalized' ? 'var(--bp-status-done)' : 'var(--bp-status-work)';
+            card.innerHTML = `<div class="status-badge" style="color:${color}; border-color:${color}">${proj.status==='finalized'?'FINAL':'PROTO'}</div><div id="db-v-${realIdx}" class="card-viewer"></div><span style="font-weight:bold">${proj.name}</span><div style="display:flex; gap:5px; margin-top:auto"><button style="flex:1" onclick="openProject(${realIdx}, 'edit')">EDYTOR</button><button style="flex:1; background:#fff; color:#000" onclick="openProject(${realIdx}, 'preview')">PODGLĄD</button></div>`;
+            grid.appendChild(card);
+            if(proj.models?.[0]?.data) loadToEngine(proj.models[0].data, initThreeScene(`db-v-${realIdx}`, false), proj.models[0].wf);
+        });
+    }
+
+    function confirmDelete() {
+        if(confirm("USUNĄĆ PROJEKT NA STAŁE?")) {
+            bpa_storage.splice(menuIdx, 1);
+            saveProject(true); renderDashboard();
+        }
+    }
+
+    function openProject(idx, mode) {
+        activeIdx = idx; const proj = bpa_storage[idx];
+        document.getElementById('dashboard-screen').style.display = 'none';
+        document.getElementById('editor-screen').style.display = 'flex';
+        document.getElementById('unit-name-display').innerText = proj.name;
+
+        if(!proj.mods) proj.mods = Object.keys(MOD_MAP);
+        Object.keys(MOD_MAP).forEach(m => {
+            const active = proj.mods.includes(m);
+            document.getElementById(m).style.display = active ? 'block' : 'none';
+            if(MOD_MAP[m]) document.getElementById(MOD_MAP[m]).style.display = active ? 'block' : 'none';
+        });
+
+        document.getElementById('inp-name').value = proj.name;
+        document.getElementById('inp-rev').value = proj.rev || '';
+        document.getElementById('inp-desc').value = proj.desc || '';
+        document.getElementById('inp-dev').value = proj.dev || '';
+        document.getElementById('inp-ass').value = proj.ass || '';
+        document.getElementById('inp-code').value = proj.code || '';
+        updateStatusBtn(proj.status);
+        renderPins(); renderBom(); renderStl(); renderGal();
+        
+        const isView = mode === 'preview';
+        document.getElementById('ui-input-panel').style.display = isView ? 'none' : 'block';
+        document.getElementById('ui-preview-panel').style.width = isView ? '100%' : '60%';
+        document.getElementById('print-sheet').style.maxWidth = isView ? '1100px' : '100%';
+        liveUpdate();
+    }
+
+    function toggleMod(id) {
+        const proj = bpa_storage[activeIdx];
+        if(proj.mods.includes(id)) proj.mods = proj.mods.filter(x => x !== id);
+        else proj.mods.push(id);
+        openProject(activeIdx, 'edit');
+    }
+
+    function liveUpdate() {
+        if(activeIdx === null) return;
+        const proj = bpa_storage[activeIdx];
+        proj.name = document.getElementById('inp-name').value;
+        proj.rev = document.getElementById('inp-rev').value;
+        proj.desc = document.getElementById('inp-desc').value;
+        proj.dev = document.getElementById('inp-dev').value;
+        proj.ass = document.getElementById('inp-ass').value;
+        proj.code = document.getElementById('inp-code').value;
+
+        document.getElementById('out-name').innerText = proj.name || 'UNIT_ID';
+        document.getElementById('out-rev').innerText = proj.rev || 'REV.-';
+        document.getElementById('out-desc').innerText = proj.desc;
+        document.getElementById('out-dev').innerText = proj.dev;
+        document.getElementById('out-ass').innerText = proj.ass;
+        document.getElementById('out-code').innerText = proj.code || '// BRAK_KODU';
+
+        editorEngines.forEach(e => {
+            e.p.ren.setSize(e.p.container.clientWidth, e.p.container.clientHeight);
+            document.getElementById(`meta-${e.id}`).innerHTML = `MAT: ${proj.models[e.id].mat} | PLN: ${proj.models[e.id].cost}`;
+        });
+    }
+
+    function renderPins() {
+        const p = bpa_storage[activeIdx], c = document.getElementById('pin-edit-list'), o = document.getElementById('out-pinout');
+        c.innerHTML = ''; o.innerHTML = '<tr><th>PIN</th><th>FUNC</th></tr>';
+        (p.pinout || []).forEach((item, i) => {
+            c.innerHTML += `<div style="display:flex; gap:5px; margin-bottom:5px"><input type="text" value="${item.p}" style="width:60px" oninput="bpa_storage[activeIdx].pinout[${i}].p=this.value;renderPins()"> <input type="text" value="${item.f}" oninput="bpa_storage[activeIdx].pinout[${i}].f=this.value;renderPins()"> <button onclick="bpa_storage[activeIdx].pinout.splice(${i},1);renderPins()">X</button></div>`;
+            o.innerHTML += `<tr><td style="color:var(--bp-accent)">${item.p}</td><td>${item.f}</td></tr>`;
+        });
+    }
+    function addPin() { bpa_storage[activeIdx].pinout.push({p:'',f:''}); renderPins(); }
+
+    function renderBom() {
+        const p = bpa_storage[activeIdx], c = document.getElementById('bom-edit-list'), o = document.getElementById('out-bom');
+        c.innerHTML = ''; o.innerHTML = '<tr><th>ELEMENT</th><th>FOTO</th><th>PLN</th></tr>';
+        let total = 0;
+        (p.bom || []).forEach((item, i) => {
+            total += parseFloat(item.p) || 0;
+            c.innerHTML += `<div class="bom-item-edit"><input type="text" value="${item.n}" placeholder="NAZWA" oninput="bpa_storage[activeIdx].bom[${i}].n=this.value;renderBom()"><div style="display:flex; gap:5px; align-items:center;"><div class="img-slot" onclick="this.nextElementSibling.click()">${item.i?`<img src="${item.i}">`:'FOTO'}</div><input type="file" style="display:none" onchange="readImg(this, ${i}, 'bom')"><input type="text" value="${item.l||''}" placeholder="LINK" oninput="bpa_storage[activeIdx].bom[${i}].l=this.value;renderBom()"><input type="number" class="bom-price-input" value="${item.p}" oninput="bpa_storage[activeIdx].bom[${i}].p=this.value;renderBom()"> <button onclick="bpa_storage[activeIdx].bom.splice(${i},1);renderBom()">X</button></div></div>`;
+            o.innerHTML += `<tr><td>${item.n} ${item.l?`<a href="${item.l}" target="_blank" style="color:cyan">[LINK]</a>`:''}</td><td>${item.i?`<img src="${item.i}" class="sheet-bom-img" onclick="maximize('${item.i}')">`:'-'}</td><td>${item.p}</td></tr>`;
+        });
+        o.innerHTML += `<tr><td colspan="2" style="text-align:right">SUMA</td><td style="color:var(--bp-accent)">${total.toFixed(2)} PLN</td></tr>`;
+    }
+    function addBom() { bpa_storage[activeIdx].bom.push({n:'',i:'',l:'',p:0}); renderBom(); }
+
+    function renderStl() {
+        const p = bpa_storage[activeIdx], c = document.getElementById('stl-edit-list'), o = document.getElementById('out-stl-gallery');
+        c.innerHTML = ''; o.innerHTML = ''; editorEngines = [];
+        (p.models || []).forEach((m, i) => {
+            c.innerHTML += `<div class="editor-block active"><input type="file" accept=".stl" onchange="readStl(this, ${i})"><div id="ed-stl-${i}" style="height:150px; background:#000"></div><button onclick="bpa_storage[activeIdx].models[${i}].wf=!bpa_storage[activeIdx].models[${i}].wf;renderStl()">SIATKA</button><div style="display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-top:5px;"><input type="text" value="${m.mat}" oninput="bpa_storage[activeIdx].models[${i}].mat=this.value;liveUpdate()"><input type="number" value="${m.cost}" oninput="bpa_storage[activeIdx].models[${i}].cost=this.value;liveUpdate()"></div><button style="color:red; width:100%" onclick="bpa_storage[activeIdx].models.splice(${i},1);renderStl()">USUŃ</button></div>`;
+            o.innerHTML += `<div class="preview-3d-tile"><div id="pr-stl-${i}" class="preview-3d-box"></div><div id="meta-${i}" style="margin-top:10px"></div></div>`;
+            setTimeout(() => {
+                const enE = initThreeScene(`ed-stl-${i}`, true), enP = initThreeScene(`pr-stl-${i}`, true);
+                if(m.data) { loadToEngine(m.data, enE, m.wf); loadToEngine(m.data, enP, m.wf); }
+                editorEngines.push({e: enE, p: enP, id: i});
+            }, 50);
+        });
+    }
+    function addStl() { bpa_storage[activeIdx].models.push({data:null, mat:'', cost:0, wf:false}); renderStl(); }
+
+    function renderGal() {
+        const p = bpa_storage[activeIdx], c = document.getElementById('gal-edit-list'), o = document.getElementById('out-gallery');
+        c.innerHTML = ''; o.innerHTML = '<div class="sheet-gallery-grid"></div>';
+        (p.gallery || []).forEach((item, i) => {
+            c.innerHTML += `<div class="editor-block active"><input type="file" onchange="readImg(this, ${i}, 'gal')"><img src="${item.s}" style="width:100px; display:${item.s?'block':'none'}"><textarea oninput="bpa_storage[activeIdx].gallery[${i}].d=this.value;liveUpdate()">${item.d}</textarea><button onclick="bpa_storage[activeIdx].gallery.splice(${i},1);renderGal()">USUŃ</button></div>`;
+            o.querySelector('div').innerHTML += `<div class="sheet-photo-card"><img src="${item.s}" onclick="maximize('${item.s}')"><div>${item.d}</div></div>`;
+        });
+    }
+    function addGal() { bpa_storage[activeIdx].gallery.push({s:'',d:''}); renderGal(); }
+
+    function readImg(input, i, type) { 
+        const r = new FileReader(); r.onload=(e)=>{ 
+            if(type==='bom') bpa_storage[activeIdx].bom[i].i=e.target.result; else bpa_storage[activeIdx].gallery[i].s=e.target.result;
+            type==='bom' ? renderBom() : renderGal(); 
+        }; r.readAsDataURL(input.files[0]); 
+    }
+    function readStl(input, i) { 
+        const r = new FileReader(); r.onload=(e)=>{ bpa_storage[activeIdx].models[i].data=btoa(new Uint8Array(e.target.result).reduce((d, b) => d + String.fromCharCode(b), '')); renderStl(); }; r.readAsArrayBuffer(input.files[0]); 
+    }
+
+    function initThreeScene(cid, interactive) {
+        const cont = document.getElementById(cid); if(!cont) return;
+        const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(45, cont.clientWidth/cont.clientHeight, 1, 3000), ren = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        ren.setSize(cont.clientWidth, cont.clientHeight); cont.appendChild(ren.domElement);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.5)); const dL = new THREE.DirectionalLight(0xffffff, 1.4); dL.position.set(100,100,100); scene.add(dL);
+        cam.position.set(0,0,100);
+        return { scene, cam, ren, ctrl: interactive ? new THREE.OrbitControls(cam, ren.domElement) : null, container: cont };
+    }
+    function loadToEngine(bin, eng, wf) {
+        const bytes = new Uint8Array(atob(bin).split("").map(c => c.charCodeAt(0)));
+        const geom = stlLoader.parse(bytes.buffer);
+        const mat = new THREE.MeshPhongMaterial({ color: 0x00ffff, specular: 0xffffff, shininess: 90, wireframe: !!wf });
+        eng.scene.add(new THREE.Mesh(geom, mat));
+        geom.computeBoundingBox(); const size = new THREE.Vector3(); geom.boundingBox.getSize(size);
+        eng.cam.position.z = Math.max(size.x, size.y, size.z) * 2.5;
+    }
+
+    function saveProject(silent = false) { localStorage.setItem('bpa_storage', JSON.stringify(bpa_storage)); if(!silent) alert("DANE_ZAPISANE_PERMANENTNIE"); }
+    function setStatus(s) { bpa_storage[activeIdx].status = s; updateStatusBtn(s); liveUpdate(); }
+    function updateStatusBtn(s) { document.querySelectorAll('.status-btn').forEach(b => b.classList.toggle('active', b.innerText.toLowerCase().includes(s.substring(0,4)))); }
+    function goBack() { document.getElementById('editor-screen').style.display = 'none'; document.getElementById('dashboard-screen').style.display = 'block'; renderDashboard(); }
+    function toggleSec(h) { h.nextElementSibling.classList.toggle('collapsed'); }
+    function maximize(src) { document.getElementById('modal-img-target').src = src; document.getElementById('image-modal').style.display = 'flex'; }
+    function openCreateModal() { document.getElementById('modal-overlay').style.display = 'flex'; }
+    function confirmCreate() { const n = document.getElementById('new-name').value; if(n) { bpa_storage.push({ name: n.toUpperCase(), status:'prototyping', mods: Object.keys(MOD_MAP), pinout:[], bom:[], models:[], gallery:[] }); saveProject(true); location.reload(); } }
+    function deleteProj() { bpa_storage.splice(menuIdx,1); saveProject(true); renderDashboard(); }
+    function filterDashboard(v) { renderDashboard(bpa_storage.filter(p => p.name.toLowerCase().includes(v.toLowerCase()))); }
+    function exportBPA() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([localStorage.getItem('bpa_storage')], {type:"application/json"})); a.download = "BPA_BACKUP.json"; a.click(); }
+    function importBPA(i) { const r = new FileReader(); r.onload=(e)=>{ localStorage.setItem('bpa_storage', e.target.result); location.reload(); }; r.readAsText(i.files[0]); }
+    function animate() { requestAnimationFrame(animate); editorEngines.forEach(e => { if(e.e.ctrl) e.e.ctrl.update(); if(e.p.ctrl) e.p.ctrl.update(); e.e.ren.render(e.e.scene, e.e.cam); e.p.ren.render(e.p.scene, e.p.cam); }); }
+    animate();
+</script>
+</body>
+</html>
